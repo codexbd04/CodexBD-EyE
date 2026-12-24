@@ -564,10 +564,10 @@ def render_eye_box(
     box_w, box_h_rows, t, blink_amt, surprise_amt, glow,
     look_x, look_y, shake_x, shake_y, pupil_spring, glitch_amt=0.0, glitch_seed=0, ultra_ssaa=True
 ):
-    base_h = max(8, box_h_rows * 2)
-    base_w = max(16, box_w)
+    base_h = max(10, box_h_rows * 2)
+    base_w = max(20, box_w)
 
-    sub = 2 if ultra_ssaa else 1
+    sub = 3 if ultra_ssaa else 2
     h = base_h * sub
     w = base_w * sub
 
@@ -575,85 +575,96 @@ def render_eye_box(
     x = np.linspace(-1.0, 1.0, w)[None, :]
     px_aspect = base_w / max(1.0, float(base_h))
 
-    openness = max(0.015, min(1.30, 1.0 - blink_amt + surprise_amt * 0.25))
-    env_x = np.clip(1.0 - (np.abs(x) ** 2.35), 0.0, 1.0)
-    upper_lid = (-0.11 - 0.78 * (env_x ** 0.72)) * openness - surprise_amt * 0.09
-    lower_lid = (0.13 + 0.57 * (env_x ** 0.85)) * openness + surprise_amt * 0.05
+    openness = max(0.012, min(1.32, 1.0 - blink_amt + surprise_amt * 0.24))
+    env_x = np.clip(1.0 - (np.abs(x) ** 2.15), 0.0, 1.0)
+    upper_lid = (-0.10 - 0.82 * (env_x ** 0.68)) * openness - surprise_amt * 0.08
+    lower_lid = (0.12 + 0.60 * (env_x ** 0.82)) * openness + surprise_amt * 0.05
 
-    yc = y - shake_y * 0.025
-    xc = x + shake_x * 0.015
-    top_edge = np.clip((yc - upper_lid) * 30.0, 0.0, 1.0)
-    bot_edge = np.clip((lower_lid - yc) * 30.0, 0.0, 1.0)
-    side_edge = np.clip((0.99 - np.abs(xc)) * 34.0, 0.0, 1.0)
+    yc = y - shake_y * 0.022
+    xc = x + shake_x * 0.014
+
+    top_edge = np.clip((yc - upper_lid) * 38.0, 0.0, 1.0)
+    bot_edge = np.clip((lower_lid - yc) * 38.0, 0.0, 1.0)
+    side_edge = np.clip((0.992 - np.abs(xc)) * 42.0, 0.0, 1.0)
     eye_mask = top_edge * bot_edge * side_edge
 
-    gx = (xc - look_x) * (px_aspect * 1.12)
-    gy = (yc - look_y) * 1.05
+    gx = (xc - look_x) * (px_aspect * 1.14)
+    gy = (yc - look_y) * 1.06
     r = np.sqrt(gx * gx + gy * gy)
+    refract_r = np.clip(r + (r ** 3) * 0.09, 0.0, 1.5)
 
-    pupil_r = 0.155 + 0.014 * math.sin(t * 2.4) + pupil_spring * 0.105
-    iris_r = 0.445 + surprise_amt * 0.022
+    pupil_r = 0.148 + 0.012 * math.sin(t * 2.2) + pupil_spring * 0.115
+    iris_r = 0.455 + surprise_amt * 0.022
 
     angle = np.arctan2(gy, gx)
-    fibers_fine = 0.55 + 0.45 * np.cos(angle * 78.0 + np.sin(r * 24.0) * 1.7)
-    fibers_coarse = 0.65 + 0.35 * np.cos(angle * 31.0 - r * 15.0)
-    crypts = 0.70 + 0.30 * np.sin(angle * 19.0 - r * 28.0 + math.sin(t * 0.7))
-    collarette = np.exp(-(((r - (iris_r * 0.52)) * 30.0) ** 2)) * 0.48
-    limbal = np.exp(-(((r - (iris_r - 0.024)) * 36.0) ** 2)) * 0.76
 
-    caustic_ang = np.exp(-(((angle - 0.66) * 4.0) ** 2))
-    caustic_rad = np.exp(-(((r - (iris_r * 0.72)) * 25.0) ** 2))
-    caustic = caustic_ang * caustic_rad * 0.54
+    f_micro = 0.5 + 0.5 * np.cos(angle * 128.0 + np.sin(refract_r * 38.0) * 1.4)
+    f_fine = 0.55 + 0.45 * np.cos(angle * 76.0 + np.cos(refract_r * 24.0) * 1.8)
+    f_coarse = 0.65 + 0.35 * np.cos(angle * 29.0 - refract_r * 14.0 + 0.25 * math.sin(t * 0.5))
+    furrows = 0.72 + 0.28 * np.sin(refract_r * 64.0 + angle * 6.0)
+    crypts = 0.68 + 0.32 * np.sin(angle * 23.0 - refract_r * 32.0 + math.sin(t * 0.6))
 
-    vein_w1 = np.sin(angle * 16.0 + yc * 12.0 + np.cos(xc * 8.5))
-    vein_w2 = np.cos(angle * 25.0 - xc * 13.0 + yc * 6.5)
+    collarette = np.exp(-(((refract_r - iris_r * 0.49) * 34.0) ** 2)) * 0.58
+    limbal_ring = np.exp(-(((refract_r - (iris_r - 0.026)) * 44.0) ** 2)) * 0.92
+    pupil_collar = np.exp(-(((refract_r - (pupil_r + 0.032)) * 52.0) ** 2)) * 0.55
+
+    caustic_ang = np.exp(-(((angle - 0.62) * 3.6) ** 2))
+    caustic_rad = np.exp(-(((refract_r - iris_r * 0.73) * 26.0) ** 2))
+    caustic = caustic_ang * caustic_rad * 0.62
+
+    radial_dist = np.sqrt((xc * px_aspect * 0.72) ** 2 + (yc * 1.05) ** 2)
+    sphere_3d = np.clip(1.16 - (radial_dist ** 2) * 0.34, 0.42, 1.18)
+    corner_ao = 1.0 - 0.34 * np.exp(-(((np.abs(xc) - 0.88) * 9.0) ** 2))
+    lid_shadow = 1.0 - 0.56 * np.exp(-(((yc - upper_lid) * 6.8) ** 2)) * (1.0 - blink_amt * 0.45)
+    bot_bounce = 0.14 * np.exp(-(((yc - (lower_lid - 0.08)) * 12.0) ** 2))
+
+    v1 = np.sin(angle * 15.0 + yc * 14.0 + np.cos(xc * 9.0))
+    v2 = np.cos(angle * 27.0 - xc * 15.0 + yc * 7.5)
+    v3 = np.sin(angle * 41.0 + refract_r * 11.0)
+    vein_mask = np.clip((r - iris_r * 0.92) * 2.1, 0.0, 1.0)
     veins = (
-        np.exp(-((vein_w1 * 8.0) ** 2)) * 0.78
-        + np.exp(-((vein_w2 * 9.5) ** 2)) * 0.48
-    ) * np.clip((r - iris_r * 0.86) * 1.85, 0.0, 1.0)
-    caruncle = np.exp(-(((xc + 0.87) ** 2) * 38.0 + ((yc - 0.03) ** 2) * 50.0)) * 0.56
+        np.exp(-((v1 * 10.5) ** 2)) * 0.82
+        + np.exp(-((v2 * 12.0) ** 2)) * 0.52
+        + np.exp(-((v3 * 14.0) ** 2)) * 0.25
+    ) * vein_mask
 
-    lid_shadow = 1.0 - 0.52 * np.exp(-(((yc - upper_lid) * 7.2) ** 2)) * (1.0 - blink_amt * 0.5)
-    sphere_3d = np.clip(1.09 - (xc * xc * 0.23 + yc * yc * 0.21), 0.52, 1.12)
+    caruncle = np.exp(-(((xc + 0.89) ** 2) * 48.0 + ((yc - 0.02) ** 2) * 62.0)) * 0.62
+    sclera = (0.72 - 0.18 * np.clip(r, 0.0, 1.3) + veins * 0.44 + caruncle + bot_bounce) * lid_shadow * sphere_3d * corner_ao
 
-    sclera = (0.76 - 0.14 * np.clip(r, 0.0, 1.2) + veins * 0.38 + caruncle) * lid_shadow * sphere_3d
+    iris_radial = np.clip(1.28 - 0.52 * (refract_r / max(0.01, iris_r)), 0.35, 1.35)
+    iris_tex = (
+        f_micro * 0.24 + f_fine * 0.38 + f_coarse * 0.38
+    ) * crypts * furrows * iris_radial + collarette + limbal_ring + pupil_collar + caustic
+    iris_tex *= (0.78 + 0.30 * lid_shadow)
 
-    iris_grad = np.clip(1.24 - 0.42 * (r / max(0.01, iris_r)), 0.45, 1.30)
-    iris_val = (
-        (fibers_fine * 0.56 + fibers_coarse * 0.44) * crypts * iris_grad
-        + collarette + limbal + caustic
-    ) * (0.84 + 0.26 * lid_shadow)
+    iris_mask = np.clip((iris_r - r) * 58.0, 0.0, 1.0)
+    pupil_edge = np.clip((r - pupil_r) * 62.0, 0.0, 1.0)
+    pupil_ao = 1.0 - 0.48 * np.exp(-(((r - pupil_r) * 28.0) ** 2))
 
-    iris_mask = np.clip((iris_r - r) * 46.0, 0.0, 1.0)
-    pupil_mask = np.clip((r - pupil_r) * 48.0, 0.0, 1.0)
+    hx1 = look_x - 0.105 / max(0.6, px_aspect)
+    hy1 = look_y - 0.145
+    spec1 = np.exp(-((((xc - hx1) * px_aspect) ** 2) * 145.0 + ((yc - hy1) ** 2) * 145.0)) * 1.65
 
-    hx1 = look_x - 0.095 / max(0.6, px_aspect)
-    hy1 = look_y - 0.135
-    spec1 = np.exp(-((((xc - hx1) * px_aspect) ** 2) * 120.0 + ((yc - hy1) ** 2) * 120.0)) * 1.48
+    hx2 = look_x + 0.088 / max(0.6, px_aspect)
+    hy2 = look_y + 0.105
+    spec2 = np.exp(-((((xc - hx2) * px_aspect) ** 2) * 260.0 + ((yc - hy2) ** 2) * 260.0)) * 0.72
 
-    hx2 = look_x + 0.075 / max(0.6, px_aspect)
-    hy2 = look_y + 0.095
-    spec2 = np.exp(-((((xc - hx2) * px_aspect) ** 2) * 210.0 + ((yc - hy2) ** 2) * 210.0)) * 0.65
+    wet_line = np.exp(-(((yc - (lower_lid - 0.022)) * 58.0) ** 2)) * (env_x ** 1.55) * 0.62
+    lash_line = np.exp(-(((yc - (upper_lid + 0.018)) * 68.0) ** 2)) * (env_x ** 1.2) * 0.75
 
-    wet_line = np.exp(-(((yc - (lower_lid - 0.025)) * 46.0) ** 2)) * (env_x ** 1.45) * 0.50
-    rim = (
-        np.exp(-(((yc - upper_lid) * 30.0) ** 2)) * 0.70
-        + np.exp(-(((yc - lower_lid) * 34.0) ** 2)) * 0.52
-    ) * side_edge
-
-    base_eye = sclera * (1.0 - iris_mask) + iris_val * iris_mask
-    base_eye = base_eye * (0.025 + 0.975 * pupil_mask)
+    base_val = sclera * (1.0 - iris_mask) + (iris_tex * pupil_ao) * iris_mask
+    base_val = base_val * (0.015 + 0.985 * pupil_edge)
 
     yy, xx = np.mgrid[0:h, 0:w]
-    scan = np.where(((yy // sub) % 2) == 0, 1.0, 0.89)
-    dither = BAYER_4X4[(yy // sub) % 4, (xx // sub) % 4] * (0.015 if ultra_ssaa else 0.075)
+    scan = np.where(((yy // sub) % 2) == 0, 1.0, 0.94)
+    dither = BAYER_4X4[(yy // sub) % 4, (xx // sub) % 4] * (0.008 if ultra_ssaa else 0.035)
 
-    intensity = np.clip((base_eye + spec1 + spec2 + wet_line + rim * 0.45) * glow + dither, 0.0, 1.6) * scan
+    intensity = np.clip((base_val + spec1 + spec2 + wet_line - lash_line * 0.35) * glow + dither, 0.0, 1.75) * scan
     val = np.clip(intensity * eye_mask, 0.0, 1.0)
 
-    red = np.clip(val * 255.0 * 1.15, 0, 255)
-    green = np.clip((val ** 2.08) * 138.0, 0, 255)
-    blue = np.clip((val ** 2.95) * 66.0, 0, 255)
+    red = np.clip((val ** 0.92) * 255.0 * 1.18, 0, 255)
+    green = np.clip((val ** 2.25) * 126.0 + spec1 * 48.0, 0, 255)
+    blue = np.clip((val ** 3.15) * 58.0 + spec1 * 56.0, 0, 255)
     rgb = np.stack([red, green, blue], axis=-1)
 
     if sub > 1:
@@ -857,11 +868,11 @@ def exit_and_indicate_profile(session_cleared=False, countdown_sec=2.0):
         time.sleep(0.08)
 
 def compute_box_geometry(cols, rows, box_scale):
-    body_rows = max(10, rows - 2)
-    target_w = 36 if box_scale < 0.92 else 48
-    target_h = 10 if box_scale < 0.92 else 13
-    box_w = max(24, min(cols - 4, target_w))
-    box_h = max(6, min(body_rows - 4, target_h))
+    body_rows = max(12, rows - 2)
+    target_w = 48 if box_scale < 0.92 else min(cols - 6, 68)
+    target_h = 14 if box_scale < 0.92 else min(body_rows - 4, 20)
+    box_w = max(28, min(cols - 4, target_w))
+    box_h = max(8, min(body_rows - 4, target_h))
     box_left = max(0, (cols - (box_w + 2)) // 2)
     box_top = max(0, (body_rows - (box_h + 2)) // 2)
     return body_rows, box_w, box_h, box_left, box_top
@@ -1120,4 +1131,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
