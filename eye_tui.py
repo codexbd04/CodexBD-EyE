@@ -66,6 +66,7 @@ BAYER_4X4 = np.array([
     [15, 7, 13,  5],
 ], dtype=np.float32) / 16.0 - 0.5
 
+
 def write_wav_mono(path, samples, sample_rate=22050):
     clipped = np.clip(samples, -0.99, 0.99)
     pcm = (clipped * 32767.0).astype(np.int16)
@@ -75,8 +76,10 @@ def write_wav_mono(path, samples, sample_rate=22050):
         wf.setframerate(sample_rate)
         wf.writeframes(pcm.tobytes())
 
+
 def _soft_clip(x, drive=2.6):
     return np.tanh(x * drive) / math.tanh(drive)
+
 
 def prepare_terrifying_audio():
     os.makedirs(AUDIO_DIR, exist_ok=True)
@@ -288,6 +291,7 @@ def prepare_terrifying_audio():
     abyss = 0.24 * np.sin(2.0 * np.pi * 21.0 * vt)
     write_wav_mono(CREEPY_VOICE_WAV, _soft_clip(voice + echo + abyss, 3.6), sr)
 
+
 class CreepyAudioEngine:
     def __init__(self):
         self.enabled = True
@@ -468,6 +472,7 @@ class CreepyAudioEngine:
     def close(self):
         self.stop_drone()
 
+
 def open_developer_profile(url=DEV_CONTACT) -> bool:
     for opener in ("termux-open-url", "xdg-open", "open", "am"):
         if not shutil.which(opener):
@@ -489,8 +494,10 @@ def open_developer_profile(url=DEV_CONTACT) -> bool:
             continue
     return False
 
+
 def visible_len(s: str) -> int:
     return len(ANSI_RE.sub("", s))
+
 
 def center_ansi(s: str, width: int) -> str:
     vlen = visible_len(s)
@@ -500,12 +507,14 @@ def center_ansi(s: str, width: int) -> str:
     right = width - vlen - left
     return (" " * left) + s + (" " * right)
 
+
 def get_term_size():
     try:
         sz = shutil.get_terminal_size((100, 32))
         return max(42, sz.columns), max(16, sz.lines)
     except OSError:
         return 100, 32
+
 
 def make_tree_bg(cols, rows, scroll_f):
     bg_fg = np.zeros((rows, cols, 3), dtype=np.uint8)
@@ -528,6 +537,7 @@ def make_tree_bg(cols, rows, scroll_f):
                 blue = int(min(45, (16 if is_branch else 28) * wave * scan_flash))
                 bg_fg[r, c] = (red, green, blue)
     return bg_chars, bg_fg
+
 
 def apply_eye_glitch(top_rgb, bot_rgb, t, glitch_amt, seed):
     if glitch_amt <= 0.01:
@@ -560,112 +570,119 @@ def apply_eye_glitch(top_rgb, bot_rgb, t, glitch_amt, seed):
 
     return t_out, b_out
 
+
 def render_eye_box(
     box_w, box_h_rows, t, blink_amt, surprise_amt, glow,
     look_x, look_y, shake_x, shake_y, pupil_spring, glitch_amt=0.0, glitch_seed=0, ultra_ssaa=True
 ):
-    base_h = max(10, box_h_rows * 2)
-    base_w = max(20, box_w)
+    base_h = max(12, box_h_rows * 2)
+    base_w = max(24, box_w)
 
-    sub = 3 if ultra_ssaa else 2
+    sub = 2 if ultra_ssaa else 1
     h = base_h * sub
     w = base_w * sub
 
     y = np.linspace(-1.0, 1.0, h)[:, None]
     x = np.linspace(-1.0, 1.0, w)[None, :]
-    px_aspect = base_w / max(1.0, float(base_h))
+    aspect = (base_w / max(1.0, float(base_h))) * 0.90
 
-    openness = max(0.012, min(1.32, 1.0 - blink_amt + surprise_amt * 0.24))
-    env_x = np.clip(1.0 - (np.abs(x) ** 2.15), 0.0, 1.0)
-    upper_lid = (-0.10 - 0.82 * (env_x ** 0.68)) * openness - surprise_amt * 0.08
-    lower_lid = (0.12 + 0.60 * (env_x ** 0.82)) * openness + surprise_amt * 0.05
+    openness = max(0.012, min(1.26, 1.0 - blink_amt + surprise_amt * 0.22))
+    env = np.clip(1.0 - (np.abs(x) ** 1.95), 0.0, 1.0)
+    upper_lid = (-0.05 - 0.88 * (env ** 0.65)) * openness - surprise_amt * 0.06
+    lower_lid = (0.07 + 0.66 * (env ** 0.76)) * openness + surprise_amt * 0.04
 
-    yc = y - shake_y * 0.022
-    xc = x + shake_x * 0.014
+    yc = y - shake_y * 0.02
+    xc = x + shake_x * 0.012
 
-    top_edge = np.clip((yc - upper_lid) * 38.0, 0.0, 1.0)
-    bot_edge = np.clip((lower_lid - yc) * 38.0, 0.0, 1.0)
-    side_edge = np.clip((0.992 - np.abs(xc)) * 42.0, 0.0, 1.0)
-    eye_mask = top_edge * bot_edge * side_edge
+    # Eyelid skin/socket surround + smooth anti-aliased opening
+    top_open = np.clip((yc - upper_lid) * 48.0, 0.0, 1.0)
+    bot_open = np.clip((lower_lid - yc) * 48.0, 0.0, 1.0)
+    side_open = np.clip((0.992 - np.abs(xc)) * 52.0, 0.0, 1.0)
+    eye_mask = top_open * bot_open * side_open
 
-    gx = (xc - look_x) * (px_aspect * 1.14)
-    gy = (yc - look_y) * 1.06
-    r = np.sqrt(gx * gx + gy * gy)
-    refract_r = np.clip(r + (r ** 3) * 0.09, 0.0, 1.5)
+    lid_fold_up = np.exp(-(((yc - (upper_lid - 0.11)) * 11.0) ** 2)) * (env ** 1.1)
+    lid_fold_dn = np.exp(-(((yc - (lower_lid + 0.08)) * 15.0) ** 2)) * (env ** 1.2)
+    socket_shade = np.clip(1.0 - (xc * xc * 0.55 + yc * yc * 0.45), 0.15, 1.0)
 
-    pupil_r = 0.148 + 0.012 * math.sin(t * 2.2) + pupil_spring * 0.115
-    iris_r = 0.455 + surprise_amt * 0.022
+    lid_r = np.clip((36.0 + lid_fold_up * 26.0 + lid_fold_dn * 18.0) * socket_shade, 0, 255)
+    lid_g = np.clip((10.0 + lid_fold_up * 8.0 + lid_fold_dn * 6.0) * socket_shade, 0, 255)
+    lid_b = np.clip((12.0 + lid_fold_up * 10.0 + lid_fold_dn * 8.0) * socket_shade, 0, 255)
+    lid_rgb = np.stack([lid_r, lid_g, lid_b], axis=-1)
 
-    angle = np.arctan2(gy, gx)
+    # Corneal dome refraction & iris geometry
+    dx = (xc - look_x) * aspect
+    dy = (yc - look_y) * 1.04
+    r_raw = np.sqrt(dx * dx + dy * dy)
+    dome_bulge = np.clip(1.0 - (r_raw * 0.72) ** 2, 0.0, 1.0)
+    r = r_raw * (1.0 - 0.08 * dome_bulge)
+    theta = np.arctan2(dy, dx)
 
-    f_micro = 0.5 + 0.5 * np.cos(angle * 128.0 + np.sin(refract_r * 38.0) * 1.4)
-    f_fine = 0.55 + 0.45 * np.cos(angle * 76.0 + np.cos(refract_r * 24.0) * 1.8)
-    f_coarse = 0.65 + 0.35 * np.cos(angle * 29.0 - refract_r * 14.0 + 0.25 * math.sin(t * 0.5))
-    furrows = 0.72 + 0.28 * np.sin(refract_r * 64.0 + angle * 6.0)
-    crypts = 0.68 + 0.32 * np.sin(angle * 23.0 - refract_r * 32.0 + math.sin(t * 0.6))
+    iris_r = 0.435 + surprise_amt * 0.018
+    pupil_r = 0.138 + 0.012 * math.sin(t * 2.1) + pupil_spring * 0.095
 
-    collarette = np.exp(-(((refract_r - iris_r * 0.49) * 34.0) ** 2)) * 0.58
-    limbal_ring = np.exp(-(((refract_r - (iris_r - 0.026)) * 44.0) ** 2)) * 0.92
-    pupil_collar = np.exp(-(((refract_r - (pupil_r + 0.032)) * 52.0) ** 2)) * 0.55
+    # Multi-scale iris fibers, crypts & limbal ring
+    f1 = 0.5 + 0.5 * np.cos(theta * 112.0 + np.sin(r * 28.0) * 1.25)
+    f2 = 0.5 + 0.5 * np.cos(theta * 56.0 - r * 19.0 + 0.35 * math.sin(t * 0.55))
+    f3 = 0.5 + 0.5 * np.cos(theta * 24.0 + r * 11.0 - 0.2 * math.cos(t * 0.4))
+    radial_waves = 0.76 + 0.24 * np.cos(r * 62.0)
 
-    caustic_ang = np.exp(-(((angle - 0.62) * 3.6) ** 2))
-    caustic_rad = np.exp(-(((refract_r - iris_r * 0.73) * 26.0) ** 2))
-    caustic = caustic_ang * caustic_rad * 0.62
+    collarette = np.exp(-(((r - iris_r * 0.50) * 42.0) ** 2)) * 0.42
+    limbal_ring = np.exp(-(((r - (iris_r - 0.020)) * 64.0) ** 2)) * 0.95
+    pupil_collar = np.exp(-(((r - (pupil_r + 0.022)) * 78.0) ** 2)) * 0.55
 
-    radial_dist = np.sqrt((xc * px_aspect * 0.72) ** 2 + (yc * 1.05) ** 2)
-    sphere_3d = np.clip(1.16 - (radial_dist ** 2) * 0.34, 0.42, 1.18)
-    corner_ao = 1.0 - 0.34 * np.exp(-(((np.abs(xc) - 0.88) * 9.0) ** 2))
-    lid_shadow = 1.0 - 0.56 * np.exp(-(((yc - upper_lid) * 6.8) ** 2)) * (1.0 - blink_amt * 0.45)
-    bot_bounce = 0.14 * np.exp(-(((yc - (lower_lid - 0.08)) * 12.0) ** 2))
+    iris_falloff = np.clip(1.26 - 0.58 * (r / max(0.01, iris_r)), 0.28, 1.28)
+    iris_lum = (f1 * 0.46 + f2 * 0.34 + f3 * 0.20) * radial_waves * iris_falloff + collarette + limbal_ring + pupil_collar
 
-    v1 = np.sin(angle * 15.0 + yc * 14.0 + np.cos(xc * 9.0))
-    v2 = np.cos(angle * 27.0 - xc * 15.0 + yc * 7.5)
-    v3 = np.sin(angle * 41.0 + refract_r * 11.0)
-    vein_mask = np.clip((r - iris_r * 0.92) * 2.1, 0.0, 1.0)
-    veins = (
-        np.exp(-((v1 * 10.5) ** 2)) * 0.82
-        + np.exp(-((v2 * 12.0) ** 2)) * 0.52
-        + np.exp(-((v3 * 14.0) ** 2)) * 0.25
-    ) * vein_mask
+    # Sclera 3D shading + branching vessels + inner caruncle
+    sphere = np.clip(1.14 - ((xc * aspect * 0.62) ** 2 + (yc * 0.92) ** 2) * 0.38, 0.38, 1.16)
+    upper_lid_ao = 1.0 - 0.54 * np.exp(-(((yc - upper_lid) * 7.8) ** 2))
+    lower_bounce = 0.10 * np.exp(-(((yc - (lower_lid - 0.07)) * 14.0) ** 2))
 
-    caruncle = np.exp(-(((xc + 0.89) ** 2) * 48.0 + ((yc - 0.02) ** 2) * 62.0)) * 0.62
-    sclera = (0.72 - 0.18 * np.clip(r, 0.0, 1.3) + veins * 0.44 + caruncle + bot_bounce) * lid_shadow * sphere_3d * corner_ao
+    v1 = np.exp(-((np.sin(theta * 13.0 + yc * 10.5 + 0.2 * np.cos(xc * 6.0)) * 15.0) ** 2))
+    v2 = np.exp(-((np.cos(theta * 27.0 - xc * 14.0 + yc * 7.0) * 19.0) ** 2))
+    vein_gate = np.clip((r_raw - iris_r * 0.96) * 2.5, 0.0, 1.0)
+    veins = (v1 * 0.68 + v2 * 0.32) * vein_gate
 
-    iris_radial = np.clip(1.28 - 0.52 * (refract_r / max(0.01, iris_r)), 0.35, 1.35)
-    iris_tex = (
-        f_micro * 0.24 + f_fine * 0.38 + f_coarse * 0.38
-    ) * crypts * furrows * iris_radial + collarette + limbal_ring + pupil_collar + caustic
-    iris_tex *= (0.78 + 0.30 * lid_shadow)
+    caruncle = np.exp(-(((xc + 0.91) ** 2) * 58.0 + ((yc - 0.02) ** 2) * 72.0)) * 0.55
+    sclera_lum = (0.76 * sphere * upper_lid_ao + lower_bounce + caruncle * 0.25) - veins * 0.14
 
-    iris_mask = np.clip((iris_r - r) * 58.0, 0.0, 1.0)
-    pupil_edge = np.clip((r - pupil_r) * 62.0, 0.0, 1.0)
-    pupil_ao = 1.0 - 0.48 * np.exp(-(((r - pupil_r) * 28.0) ** 2))
+    iris_mask = np.clip((iris_r - r) * 76.0, 0.0, 1.0)
+    pupil_mask = np.clip((r - pupil_r) * 84.0, 0.0, 1.0)
+    pupil_ao = 1.0 - 0.45 * np.exp(-(((r - pupil_r) * 34.0) ** 2))
 
-    hx1 = look_x - 0.105 / max(0.6, px_aspect)
-    hy1 = look_y - 0.145
-    spec1 = np.exp(-((((xc - hx1) * px_aspect) ** 2) * 145.0 + ((yc - hy1) ** 2) * 145.0)) * 1.65
+    scl_r = np.clip(sclera_lum * 234.0 + veins * 62.0, 0, 255)
+    scl_g = np.clip(sclera_lum * 204.0 - veins * 108.0, 0, 255)
+    scl_b = np.clip(sclera_lum * 202.0 - veins * 116.0, 0, 255)
 
-    hx2 = look_x + 0.088 / max(0.6, px_aspect)
-    hy2 = look_y + 0.105
-    spec2 = np.exp(-((((xc - hx2) * px_aspect) ** 2) * 260.0 + ((yc - hy2) ** 2) * 260.0)) * 0.72
+    ir_v = np.clip(iris_lum * glow * 0.86, 0.0, 1.38)
+    ir_r = np.clip((ir_v ** 0.86) * 246.0, 0, 255)
+    ir_g = np.clip((ir_v ** 2.30) * 82.0, 0, 255)
+    ir_b = np.clip((ir_v ** 3.05) * 44.0, 0, 255)
 
-    wet_line = np.exp(-(((yc - (lower_lid - 0.022)) * 58.0) ** 2)) * (env_x ** 1.55) * 0.62
-    lash_line = np.exp(-(((yc - (upper_lid + 0.018)) * 68.0) ** 2)) * (env_x ** 1.2) * 0.75
+    eyeball_rgb = np.stack([scl_r, scl_g, scl_b], axis=-1) * (1.0 - iris_mask[..., None]) + (
+        np.stack([ir_r, ir_g, ir_b], axis=-1) * (iris_mask * pupil_ao)[..., None]
+    )
+    eyeball_rgb = eyeball_rgb * (0.025 + 0.975 * pupil_mask[..., None])
 
-    base_val = sclera * (1.0 - iris_mask) + (iris_tex * pupil_ao) * iris_mask
-    base_val = base_val * (0.015 + 0.985 * pupil_edge)
+    # Wet tear-film catchlights & lash-line occlusion
+    c1x = look_x - 0.115 / max(0.65, aspect)
+    c1y = look_y - 0.135
+    catch_main = np.exp(-((((xc - c1x) * aspect) ** 2) * 280.0 + ((yc - c1y) ** 2) * 280.0))
+
+    c2x = look_x + 0.105 / max(0.65, aspect)
+    c2y = look_y + 0.095
+    catch_sub = np.exp(-((((xc - c2x) * aspect) ** 2) * 460.0 + ((yc - c2y) ** 2) * 460.0)) * 0.58
+
+    tear_rim = np.exp(-(((yc - (lower_lid - 0.016)) * 84.0) ** 2)) * (env ** 1.45) * 0.52
+    lash_line = np.exp(-(((yc - (upper_lid + 0.014)) * 90.0) ** 2)) * (env ** 1.25) * 0.65
 
     yy, xx = np.mgrid[0:h, 0:w]
-    scan = np.where(((yy // sub) % 2) == 0, 1.0, 0.94)
-    dither = BAYER_4X4[(yy // sub) % 4, (xx // sub) % 4] * (0.008 if ultra_ssaa else 0.035)
+    dither = BAYER_4X4[(yy // sub) % 4, (xx // sub) % 4] * (0.006 if ultra_ssaa else 0.025)
 
-    intensity = np.clip((base_val + spec1 + spec2 + wet_line - lash_line * 0.35) * glow + dither, 0.0, 1.75) * scan
-    val = np.clip(intensity * eye_mask, 0.0, 1.0)
+    spec_val = np.clip((catch_main + catch_sub + tear_rim) * 255.0 * eye_mask, 0, 255)[..., None]
+    eyeball_rgb = np.clip(eyeball_rgb * (1.0 - lash_line[..., None] * 0.45) + spec_val * 0.94 + dither * 10.0, 0, 255)
 
-    red = np.clip((val ** 0.92) * 255.0 * 1.18, 0, 255)
-    green = np.clip((val ** 2.25) * 126.0 + spec1 * 48.0, 0, 255)
-    blue = np.clip((val ** 3.15) * 58.0 + spec1 * 56.0, 0, 255)
-    rgb = np.stack([red, green, blue], axis=-1)
+    rgb = lid_rgb * (1.0 - eye_mask[..., None]) + eyeball_rgb * eye_mask[..., None]
 
     if sub > 1:
         rgb = rgb.reshape(base_h, sub, base_w, sub, 3).mean(axis=(1, 3))
@@ -673,6 +690,7 @@ def render_eye_box(
     rgb_u8 = np.clip(rgb, 0, 255).astype(np.uint8)
     top_rgb, bot_rgb = rgb_u8[0::2], rgb_u8[1::2]
     return apply_eye_glitch(top_rgb, bot_rgb, t, glitch_amt, glitch_seed)
+
 
 def play_boot_intro(audio):
     audio.play_boot()
@@ -727,6 +745,7 @@ def play_boot_intro(audio):
         sys.stdout.write("".join(out))
         sys.stdout.flush()
         time.sleep(0.145)
+
 
 def play_hacking_dialog(audio):
     audio.play_breach()
@@ -789,6 +808,7 @@ def play_hacking_dialog(audio):
         sys.stdout.flush()
         time.sleep(0.085)
 
+
 def clear_session_artifacts():
     removed = []
     for path in (
@@ -814,6 +834,7 @@ def clear_session_artifacts():
     except OSError:
         pass
     return len(removed)
+
 
 def exit_and_indicate_profile(session_cleared=False, countdown_sec=2.0):
     cols, rows = get_term_size()
@@ -867,15 +888,17 @@ def exit_and_indicate_profile(session_cleared=False, countdown_sec=2.0):
             break
         time.sleep(0.08)
 
+
 def compute_box_geometry(cols, rows, box_scale):
     body_rows = max(12, rows - 2)
-    target_w = 48 if box_scale < 0.92 else min(cols - 6, 68)
-    target_h = 14 if box_scale < 0.92 else min(body_rows - 4, 20)
-    box_w = max(28, min(cols - 4, target_w))
-    box_h = max(8, min(body_rows - 4, target_h))
+    target_w = 50 if box_scale < 0.92 else min(cols - 4, 72)
+    target_h = 15 if box_scale < 0.92 else min(body_rows - 4, 22)
+    box_w = max(30, min(cols - 4, target_w))
+    box_h = max(9, min(body_rows - 4, target_h))
     box_left = max(0, (cols - (box_w + 2)) // 2)
     box_top = max(0, (body_rows - (box_h + 2)) // 2)
     return body_rows, box_w, box_h, box_left, box_top
+
 
 def main():
     fd = sys.stdin.fileno()
@@ -1118,7 +1141,7 @@ def main():
 
             sys.stdout.write("".join(out))
             sys.stdout.flush()
-            time.sleep(0.04)
+            time.sleep(0.025)
     finally:
         audio.close()
         removed_count = clear_session_artifacts() if clear_session_on_exit else 0
@@ -1128,6 +1151,7 @@ def main():
             session_cleared=(clear_session_on_exit or removed_count > 0),
             countdown_sec=2.0,
         )
+
 
 if __name__ == "__main__":
     main()
