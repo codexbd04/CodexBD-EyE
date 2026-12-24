@@ -594,7 +594,6 @@ def render_eye_box(
     yc = y - shake_y * 0.02
     xc = x + shake_x * 0.012
 
-    # Eyelid skin/socket surround + smooth anti-aliased opening
     top_open = np.clip((yc - upper_lid) * 48.0, 0.0, 1.0)
     bot_open = np.clip((lower_lid - yc) * 48.0, 0.0, 1.0)
     side_open = np.clip((0.992 - np.abs(xc)) * 52.0, 0.0, 1.0)
@@ -609,7 +608,6 @@ def render_eye_box(
     lid_b = np.clip((12.0 + lid_fold_up * 10.0 + lid_fold_dn * 8.0) * socket_shade, 0, 255)
     lid_rgb = np.stack([lid_r, lid_g, lid_b], axis=-1)
 
-    # Corneal dome refraction & iris geometry
     dx = (xc - look_x) * aspect
     dy = (yc - look_y) * 1.04
     r_raw = np.sqrt(dx * dx + dy * dy)
@@ -620,7 +618,6 @@ def render_eye_box(
     iris_r = 0.435 + surprise_amt * 0.018
     pupil_r = 0.138 + 0.012 * math.sin(t * 2.1) + pupil_spring * 0.095
 
-    # Multi-scale iris fibers, crypts & limbal ring
     f1 = 0.5 + 0.5 * np.cos(theta * 112.0 + np.sin(r * 28.0) * 1.25)
     f2 = 0.5 + 0.5 * np.cos(theta * 56.0 - r * 19.0 + 0.35 * math.sin(t * 0.55))
     f3 = 0.5 + 0.5 * np.cos(theta * 24.0 + r * 11.0 - 0.2 * math.cos(t * 0.4))
@@ -633,7 +630,6 @@ def render_eye_box(
     iris_falloff = np.clip(1.26 - 0.58 * (r / max(0.01, iris_r)), 0.28, 1.28)
     iris_lum = (f1 * 0.46 + f2 * 0.34 + f3 * 0.20) * radial_waves * iris_falloff + collarette + limbal_ring + pupil_collar
 
-    # Sclera 3D shading + branching vessels + inner caruncle
     sphere = np.clip(1.14 - ((xc * aspect * 0.62) ** 2 + (yc * 0.92) ** 2) * 0.38, 0.38, 1.16)
     upper_lid_ao = 1.0 - 0.54 * np.exp(-(((yc - upper_lid) * 7.8) ** 2))
     lower_bounce = 0.10 * np.exp(-(((yc - (lower_lid - 0.07)) * 14.0) ** 2))
@@ -664,7 +660,6 @@ def render_eye_box(
     )
     eyeball_rgb = eyeball_rgb * (0.025 + 0.975 * pupil_mask[..., None])
 
-    # Wet tear-film catchlights & lash-line occlusion
     c1x = look_x - 0.115 / max(0.65, aspect)
     c1y = look_y - 0.135
     catch_main = np.exp(-((((xc - c1x) * aspect) ** 2) * 280.0 + ((yc - c1y) ** 2) * 280.0))
@@ -680,7 +675,11 @@ def render_eye_box(
     dither = BAYER_4X4[(yy // sub) % 4, (xx // sub) % 4] * (0.006 if ultra_ssaa else 0.025)
 
     spec_val = np.clip((catch_main + catch_sub + tear_rim) * 255.0 * eye_mask, 0, 255)[..., None]
-    eyeball_rgb = np.clip(eyeball_rgb * (1.0 - lash_line[..., None] * 0.45) + spec_val * 0.94 + dither * 10.0, 0, 255)
+    eyeball_rgb = np.clip(
+        eyeball_rgb * (1.0 - lash_line[..., None] * 0.45) + spec_val * 0.94 + dither[..., None] * 10.0,
+        0,
+        255,
+    )
 
     rgb = lid_rgb * (1.0 - eye_mask[..., None]) + eyeball_rgb * eye_mask[..., None]
 
